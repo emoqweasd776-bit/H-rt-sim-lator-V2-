@@ -1,0 +1,111 @@
+<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Çınar Sokak</title>
+<style>
+body{margin:0;overflow:hidden;background:#222;font:bold 15px sans-serif;touch-action:none;user-select:none;color:#fff}
+canvas{display:block}
+#hud{position:fixed;top:8px;left:10px;right:10px;text-shadow:0 1px 3px #000;pointer-events:none}
+.b{position:fixed;right:18px;width:78px;height:78px;border-radius:50%;border:2px solid #fff;background:#0008;color:#fff;font:bold 14px sans-serif}
+#menu{position:fixed;inset:12% 20%;background:#123c38;border-radius:14px;padding:12px;display:none;overflow:auto}
+#menu button{display:block;width:100%;margin:6px 0;padding:11px;border:0;border-radius:8px;background:#ffd166;font-weight:bold}
+</style>
+<canvas id="c"></canvas><div id="hud"></div>
+<button class="b" id="a" style="bottom:24px">KULLAN</button><button class="b" id="v" style="bottom:116px">VUR</button><div id="menu"></div>
+<script>
+const $=i=>document.getElementById(i),C=$('c'),g=C.getContext('2d'),W=3000,H=2200,R=Math.random,D=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+let S={para:500,can:100,benzin:60,renk:'#e63946'};
+try{Object.assign(S,JSON.parse(localStorage.cinar||'{}'))}catch(e){}
+const P={x:700,y:760,dx:0,dy:1,t:0},bike={x:780,y:770},ball={x:1600,y:1150,held:false,f:null};
+let room=null,stars=0,calm=0,cops=[],msg='Hoş geldin!',msgT=4,spray=0,riding=false,joy=null,keys={},hitT=0;
+const B=[[150,150,260,180,'ev'],[480,150,260,180,'ev'],[150,420,260,180,'ev'],[1150,200,340,220,'market'],[1650,200,340,220,'giyim'],[2350,200,260,180,'ev'],[2680,200,240,180,'ev'],[2350,1000,260,180,'ev'],[150,1800,260,180,'ev'],[500,1800,260,180,'ev'],[1200,1800,260,180,'ev'],[2400,1800,260,180,'ev']].map((a,i)=>({x:a[0],y:a[1],w:a[2],h:a[3],k:a[4],c:['#e9c46a','#f4a261','#8ab6d6','#b5c99a'][i%4]}));
+const walls=[[200,1000,300,60],[450,1350,300,60],[2450,1450,300,60]].map(a=>({x:a[0],y:a[1],w:a[2],h:a[3],cd:0}));
+const pump={x:2600,y:760};
+const man=(x,y,c)=>({x,y,c,dx:0,dy:1,t:R()*9,wait:0,ko:0});
+const npcs=Array.from({length:22},(_,i)=>man(100+R()*2800,i%2?740+R()*60:1640+R()*60,`hsl(${R()*360},60%,50%)`));
+const clerk=man(300,110,'#2a9d8f');
+const say=t=>{msg=t;msgT=3};
+const save=()=>{try{localStorage.cinar=JSON.stringify(S)}catch(e){}};
+function blocked(x,y){
+ if(room)return x<20||x>580||y<90||y>390;
+ return x<20||y<20||x>W-20||y>H-20||B.concat(walls).some(b=>x>b.x-12&&x<b.x+b.w+12&&y>b.y-8&&y<b.y+b.h+8)}
+function move(e,x,y){if(!blocked(e.x+x,e.y))e.x+=x;if(!blocked(e.x,e.y+y))e.y+=y;if(x||y){const l=Math.hypot(x,y);e.dx=x/l;e.dy=y/l;e.t+=l*.09}}
+const door=b=>({x:b.x+b.w/2,y:b.y+b.h+20});
+function crime(n){stars=Math.min(6,stars+n);calm=0;say('Zabıta peşinde! '+stars+' yıldız')}
+function menu(title,items){const m=$('menu');m.style.display='block';m.textContent=title;
+ items.concat([['Kapat',0,()=>{}]]).forEach(([n,p,f])=>{const b=document.createElement('button');b.textContent=n+(p?' - '+p+' ₺':'');
+ b.onclick=()=>{if(p>S.para)return say('Paran yetmiyor');S.para-=p;f();save();m.style.display='none'};m.append(b)})}
+function use(){
+ if(ball.held){const hx=P.x<1600?1310:1890,ok=R()<Math.max(.15,1-D(P,{x:hx,y:1150})/500);ball.held=false;ball.f={x:P.x,y:P.y,tx:hx+(ok?0:R()*120-60),ty:1150+(ok?0:R()<.5?70:-70),t:0,ok};return}
+ if(room){
+  if(P.y>360&&Math.abs(P.x-300)<80){P.x=room.d.x;P.y=room.d.y;room=null;return}
+  if(room.k=='market'&&D(P,{x:300,y:180})<90)return menu('Marketçi: Buyur abi, ne lazım?',[['Simit',20,()=>S.can=Math.min(100,S.can+20)],['Döner',80,()=>S.can=100]]);
+  if(room.k=='giyim')return menu('Giyim mağazası',[['Mavi mont',150,'#277da1'],['Sarı kapüşonlu',200,'#f9c74f'],['Siyah deri ceket',400,'#222'],['Mor eşofman',250,'#7b2cbf']].map(([n,p,c])=>[n,p,()=>S.renk=c]));
+  if(room.k=='ev'&&P.x<200){S.can=100;say('Dinlendin');save()}return}
+ if(riding){if(D(P,pump)<90)return menu('Benzinlik',[['Depoyu doldur',100,()=>S.benzin=100]]);riding=false;bike.x=P.x;bike.y=P.y;return}
+ const b=B.find(b=>D(P,door(b))<60);
+ if(b){if(stars)return say('Önce zabıtayı atlat');room={k:b.k,d:door(b)};P.x=300;P.y=370;return}
+ if(D(P,bike)<60){riding=true;return}
+ if(!ball.f&&D(P,ball)<50){ball.held=true;return}
+ const w=walls.find(w=>D(P,{x:w.x+w.w/2,y:w.y+w.h+20})<110);
+ if(w){if(w.cd>0)return say('Boya kurusun, başka duvara git');spray=2.5;P.w=w}}
+function hit(){if(hitT>0||riding)return;hitT=.4;const n=(room?[]:npcs.concat(cops)).find(n=>!n.ko&&D(P,n)<55);if(n){n.ko=4;crime(1)}}
+$('a').onpointerdown=use;$('v').onpointerdown=hit;
+C.onpointerdown=e=>joy={id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0};
+onpointermove=e=>{if(joy&&e.pointerId==joy.id){let x=(e.clientX-joy.x)/50,y=(e.clientY-joy.y)/50,l=Math.max(1,Math.hypot(x,y));joy.dx=x/l;joy.dy=y/l}};
+onpointerup=onpointercancel=e=>{if(joy&&e.pointerId==joy.id)joy=null};
+onkeydown=e=>{keys[e.key]=1;if(e.key=='e')use();if(e.key==' ')hit()};onkeyup=e=>keys[e.key]=0;
+function update(d){
+ if($('menu').style.display=='block')return;
+ msgT-=d;hitT-=d;walls.forEach(w=>w.cd-=d);
+ let x=joy?joy.dx:(keys.ArrowRight|0)-(keys.ArrowLeft|0),y=joy?joy.dy:(keys.ArrowDown|0)-(keys.ArrowUp|0);
+ const sp=(riding?(S.benzin>0?360:80):170)*d;move(P,x*sp,y*sp);
+ if(riding){bike.x=P.x;bike.y=P.y;if(x||y)S.benzin=Math.max(0,S.benzin-d*1.5)}
+ if(spray>0){if(x||y){spray=0;say('Tag yarım kaldı')}else if((spray-=d)<=0){P.w.cd=60;S.para+=150;say('Tag tamam! +150 ₺');if(R()<.35)crime(1);save()}}
+ const f=ball.f;
+ if(ball.held){ball.x=P.x+18;ball.y=P.y}
+ else if(f){f.t+=d;const k=Math.min(1,f.t);ball.x=f.x+(f.tx-f.x)*k;ball.y=f.y+(f.ty-f.y)*k-Math.sin(k*Math.PI)*130;
+  if(k==1){ball.f=null;if(f.ok){S.para+=20;say('BASKET! +20 ₺');save();ball.x=1600;ball.y=1150}else say('Kaçtı')}}
+ npcs.forEach(n=>{if(n.ko>0){n.ko=Math.max(0,n.ko-d);return}if((n.wait-=d)<0){n.wait=2+R()*3;n.vx=R()<.5?-60:60}const o=n.x;move(n,(n.vx||60)*d,0);if(n.x==o)n.vx=-(n.vx||60)});
+ if(room)return;
+ while(cops.length<stars){const a=R()*7,c=man(Math.max(40,Math.min(W-40,P.x+Math.cos(a)*600)),Math.max(40,Math.min(H-40,P.y+Math.sin(a)*600)),'#1d3557');c.cop=true;c.car=stars>1&&cops.length%2==0;cops.push(c)}
+ let near=false;
+ cops.forEach(c=>{if(c.ko>0){c.ko=Math.max(0,c.ko-d);return}const l=D(P,c)||1,s=(c.car?250:130)*d,ox=c.x,oy=c.y;if(l<450)near=true;
+  if(l>34){move(c,(P.x-c.x)/l*s,(P.y-c.y)/l*s);if(Math.hypot(c.x-ox,c.y-oy)<s*.4)move(c,s,s)}
+  if(c.car&&l<90)c.car=false;
+  if(l<45)S.can-=14*d});
+ if(stars&&!near&&(calm+=d)>8){stars--;calm=0;if(cops.length>stars)cops.pop()}
+ if(S.can<=0){const c=Math.min(S.para,100*stars);S.para-=c;S.can=100;stars=0;cops=[];riding=false;P.x=700;P.y=760;say('Yakalandın! Ceza: '+c+' ₺');save()}}
+const box=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)},dot=(x,y,r,c)=>{g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill()},text=(t,x,y,s=18,c='#fff')=>{g.fillStyle=c;g.font=`bold ${s}px sans-serif`;g.textAlign='center';g.fillText(t,x,y)};
+function person(e,me){const x=e.x,y=e.y,s=Math.sin(e.t)*6;
+ g.fillStyle='#0004';g.beginPath();g.ellipse(x,y,16,6,0,0,7);g.fill();
+ if(e.ko>0){box(x-22,y-12,32,14,e.c);dot(x+18,y-5,10,'#e8b48c');return}
+ box(x-9,y-18+Math.min(s,0),7,18,'#264653');box(x+2,y-18-Math.max(s,0),7,18,'#264653');
+ g.fillStyle=me?S.renk:e.c;g.beginPath();g.roundRect(x-13,y-42,26,27,8);g.fill();
+ dot(x,y-53,13,'#e8b48c');g.fillStyle='#2b1b12';g.beginPath();g.arc(x,y-56,13,3.14,6.28);g.fill();
+ if(e.dy>-.5){dot(x-4+e.dx*4,y-52,2,'#000');dot(x+5+e.dx*4,y-52,2,'#000')}else dot(x,y-55,12,'#2b1b12');
+ if(e.cop){box(x-13,y-70,26,7,'#ffd166');box(x+15,y-40,5,28,'#111');text('ZABITA',x,y-75,11)}}
+function draw(){
+ const w=C.width=innerWidth,h=C.height=innerHeight,z=Math.max(.6,Math.min(1,h/600));g.scale(z,z);
+ const vw=w/z,vh=h/z;
+ if(room){g.translate(vw/2-300,vh/2-210);box(0,0,600,420,'#c99b6d');box(0,0,600,90,'#7d5a44');box(260,390,80,30,'#333');text('ÇIKIŞ',300,411,14);
+  if(room.k=='market'){box(200,130,200,30,'#8d5524');person(clerk);box(200,130,200,30,'#8d5524');for(let i=0;i<10;i++)box(30+i*55,40,30,35,`hsl(${i*36},70%,55%)`);text('MARKET',300,28)}
+  if(room.k=='giyim'){['#277da1','#f9c74f','#222','#7b2cbf'].forEach((c,i)=>box(80+i*130,110,60,80,c));text('GİYİM: KULLAN’a bas',300,40)}
+  if(room.k=='ev'){box(40,120,110,170,'#457b9d');box(55,130,80,40,'#fff');box(420,120,130,60,'#6d597a');box(440,230,90,70,'#9c6644');text('Yatak: dinlen',95,320,14)}
+  person(P,1);return}
+ g.translate(-Math.max(0,Math.min(W-vw,P.x-vw/2)),-Math.max(0,Math.min(H-vh,P.y-vh/2)));
+ box(0,0,W,H,'#7cb518');
+ for(const y of[700,1600]){box(0,y-20,W,180,'#cbc5b9');box(0,y+10,W,120,'#495057');for(let x=0;x<W;x+=90)box(x,y+68,45,5,'#ffd166')}
+ for(const x of[900,2100]){box(x,0,140,H,'#495057')}
+ box(1250,900,700,500,'#d9773c');g.strokeStyle='#fff';g.lineWidth=5;g.strokeRect(1260,910,680,480);g.beginPath();g.moveTo(1600,910);g.lineTo(1600,1390);g.stroke();g.beginPath();g.arc(1600,1150,80,0,7);g.stroke();
+ for(const x of[1310,1890]){g.strokeStyle='#d00';g.beginPath();g.arc(x,1150,24,0,7);g.stroke()}
+ box(2450,640,320,30,'#d62828');text('BENZİNLİK',2610,662);box(pump.x-15,pump.y-55,30,55,'#d62828');box(pump.x-9,pump.y-47,18,14,'#fff');
+ const list=B.map(b=>({y:b.y+b.h,f:()=>{box(b.x,b.y-30,b.w,b.h-40,'#9d4e3a');box(b.x,b.y+b.h-70,b.w,70,b.c);box(b.x+b.w/2-18,b.y+b.h-50,36,50,'#5a3825');for(const i of[25,b.w-65])box(b.x+i,b.y+b.h-52,40,30,'#bde0fe');text({ev:'EV',market:'MARKET',giyim:'GİYİM'}[b.k],b.x+b.w/2,b.y+b.h-55,16,'#222')}}));
+ walls.forEach(a=>list.push({y:a.y+a.h,f:()=>{box(a.x,a.y-30,a.w,a.h+30,'#adb5bd');text(a.cd>0?'ÇINAR ★':'tag yeri',a.x+a.w/2,a.y+35,a.cd>0?44:16,a.cd>0?'#f72585':'#555')}}));
+ [...npcs,...cops].forEach(n=>list.push({y:n.y,f:()=>{if(n.car&&!n.ko){box(n.x-35,n.y-35,70,30,'#fff');box(n.x-20,n.y-52,40,18,'#1d3557');box(n.x-6,n.y-59,12,7,Date.now()%400<200?'red':'blue');dot(n.x-22,n.y-5,9,'#111');dot(n.x+22,n.y-5,9,'#111');text('ZABITA',n.x,n.y-15,12,'#1d3557')}else person(n)}}));
+ const moto=()=>{dot(bike.x-20,bike.y-4,11,'#111');dot(bike.x+20,bike.y-4,11,'#111');box(bike.x-22,bike.y-22,44,12,'#c1121f')};
+ list.push({y:P.y,f:()=>{if(riding)moto();person(P,1)}});if(!riding)list.push({y:bike.y,f:moto});
+ list.sort((a,b)=>a.y-b.y).forEach(o=>o.f());
+ dot(ball.x,ball.y-10,12,'#e85d04');
+ if(spray>0)text('Boyanıyor '+Math.ceil(spray),P.x,P.y-85)}
+let last=0;(function loop(t){const d=Math.min(.05,(t-last)/1000||0);last=t;update(d);draw();
+ $('hud').textContent=`₺${S.para}  ❤ ${Math.ceil(S.can)}  ⛽ ${Math.ceil(S.benzin)}  ${'★'.repeat(stars)}${'☆'.repeat(6-stars)}  ${msgT>0?msg:''}`;requestAnimationFrame(loop)})(0);
+</script></html>
